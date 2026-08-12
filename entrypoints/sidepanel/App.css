@@ -49,6 +49,32 @@
   font-size: 0.9rem;
 }
 
+.panel__start {
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0 0.5rem;
+  padding: 0.6em 1.2em;
+  border-radius: 6px;
+  background-color: #444;
+  color: #fff;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.panel__start:hover:not(:disabled) {
+  background-color: #555;
+}
+
+.panel__start:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.panel__success {
+  color: #7bd88f;
+  font-size: 0.9rem;
+}
+
 .panel__error {
   color: #ff6b6b;
   font-size: 0.9rem;

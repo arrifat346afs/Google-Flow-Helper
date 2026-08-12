@@ -1,12 +1,45 @@
 import { useState } from 'react';
 import { parsePrompts } from '../../src/lib/prompts';
 import type { PromptsState } from '../../src/types/prompts';
+import type { RunPromptResult } from '../../src/types/messages';
 import './App.css';
 
 const EMPTY_STATE: PromptsState = { status: 'idle', prompts: [] };
 
+type RunState =
+  | { status: 'idle' }
+  | { status: 'running' }
+  | { status: 'done' }
+  | { status: 'error'; error: string };
+
 function App() {
   const [prompts, setPrompts] = useState<PromptsState>(EMPTY_STATE);
+  const [run, setRun] = useState<RunState>({ status: 'idle' });
+
+  async function handleStart() {
+    if (prompts.status !== 'ready' || prompts.prompts.length === 0) return;
+
+    const prompt = prompts.prompts[0];
+    setRun({ status: 'running' });
+
+    try {
+      const result = (await browser.runtime.sendMessage({
+        type: 'run-prompt',
+        prompt,
+      })) as RunPromptResult;
+
+      if (result.ok && result.generated) {
+        setRun({ status: 'done' });
+      } else {
+        setRun({
+          status: 'error',
+          error: result.error ?? 'Could not start generation.',
+        });
+      }
+    } catch {
+      setRun({ status: 'error', error: 'Could not reach the extension.' });
+    }
+  }
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -30,6 +63,7 @@ function App() {
         fileName: file.name,
         prompts: parsed,
       });
+      setRun({ status: 'idle' });
     };
     reader.onerror = () => {
       setPrompts({
@@ -71,14 +105,32 @@ function App() {
         )}
 
         {prompts.status === 'ready' && prompts.prompts.length > 0 && (
-          <ul className="panel__list">
-            {prompts.prompts.map((prompt, index) => (
-              <li className="panel__item" key={index} title={prompt}>
-                <span className="panel__item-index">{index + 1}</span>
-                <span className="panel__item-text">{prompt}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <button
+              className="panel__start"
+              type="button"
+              onClick={handleStart}
+              disabled={run.status === 'running'}
+            >
+              {run.status === 'running' ? 'Starting...' : 'Start generation'}
+            </button>
+
+            {run.status === 'done' && (
+              <p className="panel__success">Generation started for prompt 1.</p>
+            )}
+            {run.status === 'error' && (
+              <p className="panel__error">{run.error}</p>
+            )}
+
+            <ul className="panel__list">
+              {prompts.prompts.map((prompt, index) => (
+                <li className="panel__item" key={index} title={prompt}>
+                  <span className="panel__item-index">{index + 1}</span>
+                  <span className="panel__item-text">{prompt}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
 
         {prompts.status === 'error' && (

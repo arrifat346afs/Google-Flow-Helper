@@ -14,31 +14,47 @@ export default defineContentScript({
   },
 });
 
-//find the google flow slate editor
 function findEditor(): HTMLDivElement | null {
   return document.querySelector(
     '[data-slate-editor="true"]'
   ) as HTMLDivElement | null;
 }
 
-/**
- * Insert text into the Focused Slate editor via a beforeinput event, which is
- * the input Slate listens to for insertions.
- */
 function insertPrompt(editor: HTMLDivElement, prompt: string): boolean {
   editor.focus();
 
   const inputEvent = new InputEvent('beforeinput', {
     inputType: 'insertText',
     data: prompt,
-    dataTransfer: null,
-    isComposing: false,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  editor.dispatchEvent(inputEvent);
+
+  if (editor.textContent?.includes(prompt)) {
+    return true;
+  }
+
+  document.execCommand('insertText', false, prompt);
+
+  return editor.textContent?.includes(prompt) ?? false;
+}
+
+function triggerGeneration(editor: HTMLDivElement): boolean {
+  editor.focus();
+
+  const enterEvent = new KeyboardEvent('keydown', {
+    key: 'Enter',
+    code: 'Enter',
+    keyCode: 13,
+    which: 13,
     bubbles: true,
     cancelable: true,
     composed: true,
   });
 
-  return editor.dispatchEvent(inputEvent);
+  return editor.dispatchEvent(enterEvent);
 }
 
 async function handleRunPrompt(prompt: string): Promise<RunPromptResult> {
@@ -55,10 +71,19 @@ async function handleRunPrompt(prompt: string): Promise<RunPromptResult> {
 
   const injected = insertPrompt(editor, prompt);
 
-  return {
-    ok: injected,
-    injected,
-    generated: false,
-    error: injected ? undefined : 'Could not insert the prompt into the editor.',
-  };
+  if (!injected) {
+    return {
+      ok: false,
+      injected: false,
+      generated: false,
+      error: 'Could not insert the prompt into the editor.',
+    };
+  }
+
+  // Wait for the editor to register the input before pressing Enter
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+
+  triggerGeneration(editor);
+
+  return { ok: true, injected: true, generated: true };
 }

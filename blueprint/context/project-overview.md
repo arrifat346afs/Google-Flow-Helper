@@ -20,17 +20,15 @@ batch to completion.
 
 ## Features
 
-In build-plan order. The headline is the auto-run queue.
+In build-plan order. The headline is the batch runner.
 
 1. **Prompt file loading** - pick a `.txt` in the sidepanel, parse it into a
    prompt list, and preview what was loaded.
-2. **Single injection & start** - inject the next prompt into the Flow editor
-   and trigger generation.
-3. **Auto-run whole queue** - run remaining prompts in order, skipping empty,
-   malformed, or too-long entries; failures are logged and the run continues.
-4. **Progress & completion log** - show completed / total and a per-prompt
-   outcome: done, failed, or skipped.
-5. **Store readiness** - reliably detect when Flow finishes a generation, then
+2. **Batch runner** - inject prompts into Flow one at a time, trigger
+   generation, skip empty/malformed/too-long entries, show progress
+   (completed/total + per-prompt outcome), pause/resume, and persist state
+   across sessions.
+3. **Store readiness** - reliably detect when Flow finishes a generation, then
    package Chrome and Firefox zips and vet them against store requirements.
 
 ## Data model
@@ -46,14 +44,18 @@ the editor injection.
 - `index` (number) - position of the next prompt to inject
 - `results` (map: index -> `done` | `failed` | `skipped`) - per-prompt outcome
   used by the progress log; cleared at the end of a run
+- `paused` (boolean) - whether the run is paused
 
 ### Settings (persisted)
 
 - stored via `browser.storage.local`
 - `runOptions` (record) - run options, e.g. whether to stop on failure or skip
-  and continue. Shape will lock in when feature 3 is specified.
+  and continue. Shape will lock in during feature 2 (batch runner).
+- `runState` (record) - persisted run state for resume across sessions: prompts,
+  index, results. Shape will lock in during feature 2.
 
-> TODO: `runOptions` shape is not decided yet; lock it in during feature 3.
+> TODO: `runOptions` and `runState` shapes are not decided yet; lock them in
+> during feature 2.
 
 ## Tech stack
 
@@ -76,7 +78,7 @@ A compact, dark, functional sidepanel that sits quietly beside the Flow editor.
 Main screens:
 
 - Load - pick a `.txt` file and preview the parsed prompts
-- Run - start/stop the queue, show progress (completed / total)
+- Run - start/pause/resume the queue, show progress (completed / total)
 - Log - per-prompt outcome: done, failed, or skipped
 
 ## Deployment
@@ -91,10 +93,10 @@ Chrome Web Store and Firefox AMO.
 
 ## Open questions
 
-- **Completion signal** - the queue runner needs a reliable "generation is
+- **Completion signal** - the batch runner needs a reliable "generation is
   finished, advance to the next prompt" signal from the Flow page. TBD during
-  feature 3 (Slate editor state, disabled run button, or DOM observation).
+  feature 2 (Slate editor state, disabled run button, or DOM observation).
 - **Failure handling default** - plan says "log and continue"; the stop-on-first
   failure option is a candidate `runOptions` setting, not yet decided.
 - **FF/Chrome parity** - confirm the content script and messaging behave the
-  same on Firefox before feature 5.
+  same on Firefox before feature 3.
