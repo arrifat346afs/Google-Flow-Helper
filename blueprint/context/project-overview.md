@@ -1,9 +1,100 @@
-# Project Overview
+# Google Flow Helper - Project Overview
 
-> **Generated file. Don't hand-edit.** Run `/overview` once you've filled in
-> [../project-plan.md](../project-plan.md) and
-> [../build-plan.md](../build-plan.md). It replaces
-> this file with your project's overview, the single source of truth the AI reads
-> each session. When the plans change, re-run `/overview` rather than editing here.
+> A browser extension that batch-runs image and video creation prompts in the
+> Google Flow editor (labs.google/fx/tools/flow).
+> (Generated from the two plans. When the plans change, re-run `/overview`.)
 
-_Not generated yet. Write the two planning docs, then run `/overview`._
+## Problem
+
+Typing image/video creation prompts into the Google Flow editor one at a time
+is slow and repetitive. Creators who need many assets spend time on copy-paste
+entry instead of generating. Google Flow Helper automates the queue: read a list
+of prompts from a `.txt` file, inject each into the editor, and drive the whole
+batch to completion.
+
+## Users
+
+- **Individual creators** - people generating image/video assets at volume on
+  Google Flow. They want to load many prompts, start a run, and step away while
+  the batch completes. No accounts, tiers, or access control.
+
+## Features
+
+In build-plan order. The headline is the auto-run queue.
+
+1. **Prompt file loading** - pick a `.txt` in the sidepanel, parse it into a
+   prompt list, and preview what was loaded.
+2. **Single injection & start** - inject the next prompt into the Flow editor
+   and trigger generation.
+3. **Auto-run whole queue** - run remaining prompts in order, skipping empty,
+   malformed, or too-long entries; failures are logged and the run continues.
+4. **Progress & completion log** - show completed / total and a per-prompt
+   outcome: done, failed, or skipped.
+5. **Store readiness** - reliably detect when Flow finishes a generation, then
+   package Chrome and Firefox zips and vet them against store requirements.
+
+## Data model
+
+No app data is stored, so there is no real data model. Prompts live only in
+runtime memory for the current run and are never persisted or exfiltrated beyond
+the editor injection.
+
+### Prompt list (runtime only)
+
+- `prompts` (string[]) - the parsed prompt text in file order, held for the
+  current sidepanel session
+- `index` (number) - position of the next prompt to inject
+- `results` (map: index -> `done` | `failed` | `skipped`) - per-prompt outcome
+  used by the progress log; cleared at the end of a run
+
+### Settings (persisted)
+
+- stored via `browser.storage.local`
+- `runOptions` (record) - run options, e.g. whether to stop on failure or skip
+  and continue. Shape will lock in when feature 3 is specified.
+
+> TODO: `runOptions` shape is not decided yet; lock it in during feature 3.
+
+## Tech stack
+
+- **WXT 0.21** - extension framework: manifest, entry points, dev/browser
+  scripts, zip packaging.
+- **React 19** - sidepanel UI.
+- **TypeScript** - typed entry points and logic; `bun compile` is the build gate.
+- **Bun** - package manager and script runner.
+- **WebExtension `browser` API** - sidepanel, content script, runtime messaging,
+  `storage.local` settings.
+- **Plain CSS** - all styling.
+
+## Monetization
+
+Not monetized. Personal/v1 tool.
+
+## UI/UX
+
+A compact, dark, functional sidepanel that sits quietly beside the Flow editor.
+Main screens:
+
+- Load - pick a `.txt` file and preview the parsed prompts
+- Run - start/stop the queue, show progress (completed / total)
+- Log - per-prompt outcome: done, failed, or skipped
+
+## Deployment
+
+Chrome Web Store and Firefox AMO.
+
+- Build/package: `bun zip` (Chrome) and `bun zip:firefox` (Firefox)
+- Artifacts land in WXT's `.output/`
+- No backend, hosting, database, env vars, or health checks. Manifest settings
+  (permissions, host match for `labs.google/fx/tools/flow/*`, sidepanel) must
+  satisfy store policy; vet in feature 5.
+
+## Open questions
+
+- **Completion signal** - the queue runner needs a reliable "generation is
+  finished, advance to the next prompt" signal from the Flow page. TBD during
+  feature 3 (Slate editor state, disabled run button, or DOM observation).
+- **Failure handling default** - plan says "log and continue"; the stop-on-first
+  failure option is a candidate `runOptions` setting, not yet decided.
+- **FF/Chrome parity** - confirm the content script and messaging behave the
+  same on Firefox before feature 5.

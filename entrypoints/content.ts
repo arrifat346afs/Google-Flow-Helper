@@ -16,19 +16,6 @@ function findEditor(): HTMLDivElement | null {
   ) as HTMLDivElement | null;
 }
 
-setInterval(() => {
-  const editor = findEditor();
-
-  if (editor) {
-    console.log("FOUND!", editor);
-  } else {
-    console.log("not found");
-  }
-}, 1000);
-
-
-
-
 /**
  * Focus the editor.
  */
