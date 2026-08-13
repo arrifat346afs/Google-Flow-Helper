@@ -146,6 +146,16 @@ export function useBatchRunner() {
     setEvents([]);
   }, []);
 
+  useEffect(() => {
+    const listener = (message: ScriptInjectedMessage) => {
+      if (message?.type === 'script-injected') {
+        logEvent(`content script came alive (source: ${message.source})`);
+      }
+    };
+    browser.runtime.onMessage.addListener(listener);
+    return () => browser.runtime.onMessage.removeListener(listener);
+  }, [logEvent]);
+
   const commit = useCallback((next: RunState) => {
     stateRef.current = next;
     setProgress(next.prompts.length === 0 ? null : toProgress(next));
