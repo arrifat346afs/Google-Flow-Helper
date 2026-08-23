@@ -1,10 +1,20 @@
 import type {
   CheckEditorResult,
+  DownloadLatestResult,
+  DownloadScale,
   FocusEditorResult,
   TypePromptResult,
 } from '../types/messages';
 
 export const LOG_PREFIX = '[Google Flow Helper]';
+
+function visible(element: Element): boolean {
+  const node = element as HTMLElement;
+  const rect = node.getBoundingClientRect();
+  const style = window.getComputedStyle(node);
+  return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+}
+
 
 export function findEditor(): HTMLElement | null {
   const selectors = [
@@ -157,20 +167,93 @@ export function handleTypePrompt(prompt: string): TypePromptResult {
     return { ok: false, error: 'Text was set but the editor does not show the prompt.', method };
   }
 
-  for (const type of ['keydown', 'keypress', 'keyup'] as const) {
+  let enterMethod = '';
+  try {
     editor.dispatchEvent(
-      new KeyboardEvent(type, {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
+      new InputEvent('beforeinput', {
+        inputType: 'insertParagraphBreak',
         bubbles: true,
-        composed: true,
         cancelable: true,
+        data: '\n',
       }),
     );
+    enterMethod = 'beforeinput-insertParagraphBreak';
+  } catch {
+    enterMethod = '';
   }
 
-  console.log(`${LOG_PREFIX} type-prompt: inserted via ${method}, pressed Enter`);
+  if (!enterMethod) {
+    try {
+      document.execCommand('insertLineBreak', false);
+      enterMethod = 'execCommand-insertLineBreak';
+    } catch {
+      enterMethod = '';
+    }
+  }
+
+  if (!enterMethod) {
+    for (const type of ['keydown', 'keypress', 'keyup'] as const) {
+      editor.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: 'Enter',
+          code: 'Enter',
+          keyCode: 13,
+          which: 13,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+    }
+    enterMethod = 'synthetic-KeyboardEvent';
+  }
+
+  console.log(`${LOG_PREFIX} type-prompt: inserted via ${method}, enter via ${enterMethod}`);
   return { ok: true, method };
+}
+function latestGeneratedImage(): HTMLImageElement | null {
+  const images = Array.from(document.querySelectorAll('img')).filter((image) => {
+    const alt = image.getAttribute('alt')?.toLowerCase() ?? '';
+    return isVisible(image) && (alt.includes('generated') || image.closest('[data-tile-id]') !== null);
+  });
+  return images.at(-1) ?? null;
+}
+
+function clickScaledDownload(image: HTMLImageElement, scale: DownloadScale): boolean {
+  const tile = image.closest('[data-tile-id], [data-item-index], article, li') ?? image.parentElement;
+  if (!tile) return false;
+  const menuButton = Array.from(tile.querySelectorAll('button, [role="button"]')).find((button) => {
+    const text = `${button.textContent ?? ''} ${button.getAttribute('aria-label') ?? ''}`.toLowerCase();
+    return isVisible(button as HTMLElement) && (text.includes('more') || text.includes('menu') || text.includes('options'));
+  });
+  if (!(menuButton instanceof HTMLElement)) return false;
+  menuButton.click();
+  const target = scale === '2x' ? '2k' : '4k';
+  const option = Array.from(document.querySelectorAll('[role="menuitem"], [role="option"], button, [role="button"]')).find((item) => {
+    const text = `${item.textContent ?? ''} ${item.getAttribute('aria-label') ?? ''}`.toLowerCase();
+    return isVisible(item as HTMLElement) && text.includes(target) && (text.includes('download') || item.closest('[role="menu"]') !== null);
+  });
+  if (!(option instanceof HTMLElement)) return false;
+  option.click();
+  return true;
+}
+
+export async function handleDownloadLatest(scale: DownloadScale): Promise<DownloadLatestResult> {
+  const image = latestGeneratedImage();
+  if (!image) return { ok: false, error: 'No generated image is visible in Flow.' };
+  if (scale !== '1x') {
+    return clickScaledDownload(image, scale)
+      ? { ok: true, scale }
+      : { ok: false, error: `${scale} download option was not found for the latest image.` };
+  }
+  const url = image.currentSrc || image.src;
+  if (!url) return { ok: false, error: 'The latest generated image has no downloadable URL.' };
+  const response = await browser.runtime.sendMessage({
+    type: 'download-image',
+    url,
+    filename: `GoogleFlow/${new Date().toISOString().replace(/[:.]/g, '-')}.png`,
+  });
+  return response?.ok === true
+    ? { ok: true, scale }
+    : { ok: false, error: response?.error ?? 'The browser download did not start.' };
 }

@@ -20,30 +20,30 @@ interface KeyEventParams {
   modifiers?: number;
 }
 
-function target(tabId: TabId): DebuggerTarget {
-  return { tabId };
-}
-
-async function dispatchKey(tabId: TabId, params: KeyEventParams) {
-  await chrome.debugger.sendCommand(target(tabId), 'Input.dispatchKeyEvent', {
+async function dispatchKey(
+  tabId: TabId,
+  params: Omit<KeyEventParams, 'type'>,
+): Promise<void> {
+  await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    ...params,
+  });
+  await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', {
+    type: 'keyUp',
     ...params,
   });
 }
 
-async function pressKey(
-  tabId: TabId,
-  params: Omit<KeyEventParams, 'type'>
-) {
-  await dispatchKey(tabId, { ...params, type: 'rawKeyDown' });
-  await dispatchKey(tabId, { ...params, type: 'keyUp' });
+function sleep(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export async function clearEditor(tabId: TabId) {
-  await pressKey(tabId, {
+// Ctrl+A then Backspace clears the focused editor through the page's own
+// input handlers, so no stale text survives between prompts.
+export async function clearEditor(tabId: TabId): Promise<void> {
+  await dispatchKey(tabId, {
     key: 'a',
     code: 'KeyA',
     windowsVirtualKeyCode: 65,
@@ -51,7 +51,7 @@ export async function clearEditor(tabId: TabId) {
     modifiers: CTRL_MODIFIER,
   });
   await sleep(120);
-  await pressKey(tabId, {
+  await dispatchKey(tabId, {
     key: 'Backspace',
     code: 'Backspace',
     windowsVirtualKeyCode: 8,
@@ -60,15 +60,16 @@ export async function clearEditor(tabId: TabId) {
   await sleep(120);
 }
 
-export async function insertPromptText(tabId: TabId, prompt: string) {
-  await chrome.debugger.sendCommand(target(tabId), 'Input.insertText', {
+// Input.insertText behaves like real typed text for Slate/contenteditable.
+export async function insertPromptText(tabId: TabId, prompt: string): Promise<void> {
+  await chrome.debugger.sendCommand({ tabId }, 'Input.insertText', {
     text: prompt,
   });
   await sleep(500);
 }
 
-export async function pressEnter(tabId: TabId) {
-  await pressKey(tabId, {
+export async function pressEnter(tabId: TabId): Promise<void> {
+  await dispatchKey(tabId, {
     key: 'Enter',
     code: 'Enter',
     windowsVirtualKeyCode: 13,
@@ -76,8 +77,10 @@ export async function pressEnter(tabId: TabId) {
   });
 }
 
-export async function typePromptAndPressEnter(tabId: TabId, prompt: string) {
-  await chrome.debugger.attach(target(tabId), VERSION);
+// Attach -> clear -> insert -> Enter -> detach. The attach/detach pairing must
+// stay in this file so a failed command can never leave the tab attached.
+export async function typePromptAndPressEnter(tabId: TabId, prompt: string): Promise<void> {
+  await chrome.debugger.attach({ tabId }, VERSION);
 
   try {
     await clearEditor(tabId);
@@ -85,7 +88,7 @@ export async function typePromptAndPressEnter(tabId: TabId, prompt: string) {
     await pressEnter(tabId);
   } finally {
     try {
-      await chrome.debugger.detach(target(tabId));
+      await chrome.debugger.detach({ tabId });
     } catch {
       // Ignore detach failures; the tab may already have detached.
     }

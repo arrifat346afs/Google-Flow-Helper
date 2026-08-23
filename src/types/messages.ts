@@ -1,8 +1,18 @@
+export type DownloadScale = '1x' | '2x' | '4x';
+
 export type RuntimeMessage =
   | { type: 'ping' }
   | { type: 'focus-editor' }
   | { type: 'check-editor' }
-  | { type: 'type-prompt'; prompt: string };
+  | { type: 'type-prompt'; prompt: string }
+  | { type: 'download-latest'; scale: DownloadScale }
+  | { type: 'download-image'; url: string; filename: string };
+
+export interface DownloadLatestResult {
+  ok: boolean;
+  scale?: DownloadScale;
+  error?: string;
+}
 
 export interface ScriptInjectedMessage {
   type: 'script-injected';

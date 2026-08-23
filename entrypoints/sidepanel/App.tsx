@@ -9,8 +9,21 @@ function App() {
   const [prompts, setPrompts] = useState<PromptsState>(EMPTY_STATE);
   const [checkStatus, setCheckStatus] = useState<'idle' | 'checking' | 'found' | 'notfound'>('idle');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'ok' | 'failed'>('idle');
-  const { progress, runPrompts, running, start, pause, resume, stop, checkEditor, testInput, events, clearEvents } =
-    useBatchRunner();
+  const {
+    progress,
+    runPrompts,
+    running,
+    start,
+    pause,
+    resume,
+    stop,
+    checkEditor,
+    testInput,
+    events,
+    clearEvents,
+    downloadScale,
+    updateDownloadScale,
+  } = useBatchRunner();
 
   const canRun =
     prompts.status === 'ready' &&
@@ -125,6 +138,22 @@ function App() {
             </span>
           )}
         </div>
+        <section className="panel__download-settings" aria-label="Image download settings">
+          <label htmlFor="download-scale">Auto-download generated images</label>
+          <select
+            id="download-scale"
+            value={downloadScale}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'off' || value === '1x' || value === '2x' || value === '4x') updateDownloadScale(value);
+            }}
+          >
+            <option value="off">Off</option>
+            <option value="1x">1x original</option>
+            <option value="2x">2x upscaled</option>
+            <option value="4x">4x upscaled</option>
+          </select>
+        </section>
 
         {prompts.status === 'ready' && (
           <p className="panel__count">

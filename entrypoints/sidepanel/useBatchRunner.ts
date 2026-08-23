@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Browser } from '@wxt-dev/browser/src/gen/index';
+import { typePromptAndPressEnter } from '../../src/lib/debugger-input';
 import type {
   BatchProgress,
+  DownloadScale,
   PersistedRunState,
   PromptOutcome,
   ScriptInjectedMessage,
 } from '../../src/types/messages';
-import { typePromptAndPressEnter } from '../../src/lib/debugger-input';
+
 
 const STORAGE_KEY = 'runState';
+const DOWNLOAD_SETTINGS_KEY = 'downloadSettings';
 const GENERATION_TIMEOUT = 45_000;
-const FLOW_URL = 'https://labs.google/fx/tools/flow/*';
-const CONTENT_SCRIPT_FILE = 'flow-helper-inject.js' as unknown as Extract<
-  import('wxt/browser').PublicPath,
-  `${string}.js`
->;
+const FLOW_URL = 'https://labs.google/fx/tools/flow';
 const LOG_PREFIX = '[Google Flow Helper]';
 
 interface RunState {
@@ -48,15 +48,18 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function findFlowTab(log: (m: string) => void): Promise<number | null> {
-  const tabs = await browser.tabs.query({ url: FLOW_URL });
-  const tab = tabs.find((t) => t.id != null);
-  if (tab == null) {
-    log(`no tab found at ${FLOW_URL}`);
-  } else {
-    log(`found Flow tab ${tab.id}`);
-  }
-  return tab?.id ?? null;
+async function findFlowTabs(log: (m: string) => void): Promise<number[]> {
+  const tabs = await browser.tabs.query({});
+  const matches = tabs.filter((candidate) => {
+    const url = candidate.url ?? '';
+    return candidate.id != null && (url === FLOW_URL || url.startsWith(`${FLOW_URL}/`));
+  });
+  log(
+    matches.length > 0
+      ? `found Flow tab(s): ${matches.map((t) => t.id).join(', ')}`
+      : `no tab found at ${FLOW_URL}`,
+  );
+  return matches.map((t) => t.id as number);
 }
 
 async function pingTab(tabId: number, log: (m: string) => void, attempts = 3, gapMs = 300): Promise<boolean> {
@@ -91,24 +94,7 @@ async function ensureContentScript(tabId: number, log: (m: string) => void): Pro
     return true;
   }
 
-  try {
-    log(`injecting flow-helper-inject.js on tab ${tabId}...`);
-    const results = await browser.scripting.executeScript({
-      target: { tabId },
-      files: [CONTENT_SCRIPT_FILE],
-    });
-    log(`executeScript ok, ${results.length} injection result(s)`);
-  } catch (error) {
-    log(`injection failed: ${String(error)}`);
-    return false;
-  }
-
-  if (await pingTab(tabId, log)) {
-    log('post-inject ping ok');
-    return true;
-  }
-
-  log('post-inject ping failed - reloading Flow tab to clear stale scripts...');
+  log('content script not responding - reloading Flow tab...');
   try {
     await browser.tabs.reload(tabId);
     await waitForTabLoaded(tabId, log);
@@ -130,6 +116,7 @@ export function useBatchRunner() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [checkPending, setCheckPending] = useState(false);
   const [events, setEvents] = useState<LogEvent[]>([]);
+  const [downloadScale, setDownloadScale] = useState<DownloadScale | 'off'>('1x');
 
   const logEvent = useCallback((message: string) => {
     const event: LogEvent = {
@@ -147,9 +134,14 @@ export function useBatchRunner() {
   }, []);
 
   useEffect(() => {
-    const listener = (message: ScriptInjectedMessage) => {
+    const listener = (
+      message: ScriptInjectedMessage,
+      sender: Browser.runtime.MessageSender,
+    ) => {
       if (message?.type === 'script-injected') {
-        logEvent(`content script came alive (source: ${message.source})`);
+        logEvent(
+          `content script came alive (source: ${message.source}, tab: ${sender.tab?.id ?? '?'}, frame: ${sender.frameId ?? '?'})`,
+        );
       }
     };
     browser.runtime.onMessage.addListener(listener);
@@ -170,19 +162,37 @@ export function useBatchRunner() {
 
   const runPromptInEditor = useCallback(async (prompt: string): Promise<boolean> => {
     logEvent(`typing: "${prompt.slice(0, 40)}..."`);
-    const tabId = await findFlowTab(logEvent);
-    if (tabId == null) {
+    const tabIds = await findFlowTabs(logEvent);
+    if (tabIds.length === 0) {
       logEvent('no Flow tab found for prompt input');
       return false;
     }
 
-    if (!(await ensureContentScript(tabId, logEvent))) {
-      logEvent(`could not reach content script on tab ${tabId}`);
+    let tabId: number | null = null;
+    for (const candidate of tabIds) {
+      if (await pingTab(candidate, logEvent, 1, 0)) {
+        tabId = candidate;
+        logEvent(`using tab ${candidate} (responds to ping)`);
+        break;
+      }
+    }
+    if (tabId === null) {
+      tabId = tabIds[0] ?? null;
+      logEvent(`no tab responds; using first tab ${tabId}`);
+    }
+    if (tabId === null) {
+      logEvent('could not resolve a Flow tab');
+      return false;
+    }
+    const targetTabId: number = tabId;
+
+    if (!(await ensureContentScript(targetTabId, logEvent))) {
+      logEvent(`could not reach content script on tab ${targetTabId}`);
       return false;
     }
 
     const focus = await browser.tabs
-      .sendMessage(tabId, { type: 'focus-editor' })
+      .sendMessage(targetTabId, { type: 'focus-editor' })
       .catch((e) => {
         logEvent(`focus-editor threw: ${String(e)}`);
         return null;
@@ -194,26 +204,26 @@ export function useBatchRunner() {
     }
     await sleep(300);
 
+    // Trusted path first: Flow's Slate editor ignores synthetic (untrusted)
+    // key events, so submit only reliably fires via chrome.debugger input.
     try {
-      await typePromptAndPressEnter(tabId, prompt);
-      logEvent('prompt typed via debugger');
+      await typePromptAndPressEnter(targetTabId, prompt);
+      logEvent('prompt typed and submitted via trusted debugger input');
       return true;
     } catch (error) {
-      logEvent(`debugger typing failed: ${String(error)}`);
+      logEvent(`debugger input failed: ${String(error)}; trying content-script typing`);
     }
-
-    logEvent('falling back to content-script type-prompt...');
-    const fallback = await browser.tabs
-      .sendMessage(tabId, { type: 'type-prompt', prompt })
+    const result = await browser.tabs
+      .sendMessage(targetTabId, { type: 'type-prompt', prompt })
       .catch((e) => {
         logEvent(`type-prompt threw: ${String(e)}`);
         return null;
       });
-    if (fallback?.ok === true) {
-      logEvent(`prompt typed via content script (${fallback.method})`);
+    if (result?.ok === true) {
+      logEvent(`prompt typed via content script (${result.method})`);
       return true;
     }
-    logEvent(`content-script typing failed: ${fallback?.error ?? 'no response'}`);
+    logEvent(`content-script typing failed: ${result?.error ?? 'no response'}`);
     return false;
   }, [logEvent]);
 
@@ -258,11 +268,33 @@ export function useBatchRunner() {
 
         logEvent(`waiting ${GENERATION_TIMEOUT / 1000}s before next prompt`);
         await sleep(GENERATION_TIMEOUT);
+        if (downloadScale !== 'off') {
+          const downloadTabIds = await findFlowTabs(logEvent);
+          if (downloadTabIds.length > 0) {
+            let downloadTabId: number | null = null;
+            for (const candidate of downloadTabIds) {
+              if (await pingTab(candidate, logEvent, 1, 0)) {
+                downloadTabId = candidate;
+                break;
+              }
+            }
+            const target = downloadTabId ?? downloadTabIds[0] ?? 0;
+            if (target === 0) {
+              logEvent('download: no Flow tab found');
+            } else {
+              const result = await browser.tabs.sendMessage(target, {
+                type: 'download-latest',
+                scale: downloadScale,
+              }).catch((error: unknown) => ({ ok: false, error: String(error) }));
+              logEvent(result?.ok ? `downloaded latest image at ${downloadScale}` : `download failed: ${result?.error ?? 'unknown error'}`);
+            }
+          }
+        }
       }
     } finally {
       busyRef.current = false;
     }
-  }, [commit, runPromptInEditor]);
+  }, [commit, downloadScale, runPromptInEditor]);
 
   const start = useCallback(
     (prompts: string[]) => {
@@ -295,8 +327,21 @@ export function useBatchRunner() {
   const checkEditor = useCallback(async (): Promise<boolean> => {
     setCheckPending(true);
     try {
-      const tabId = await findFlowTab(logEvent);
-      if (tabId == null) {
+      const tabIds = await findFlowTabs(logEvent);
+      if (tabIds.length === 0) {
+        logEvent('check-editor: no Flow tab found');
+        return false;
+      }
+
+      let tabId: number | null = null;
+      for (const candidate of tabIds) {
+        if (await pingTab(candidate, logEvent, 1, 0)) {
+          tabId = candidate;
+          break;
+        }
+      }
+      tabId = tabId ?? tabIds[0] ?? null;
+      if (tabId === null) {
         logEvent('check-editor: no Flow tab found');
         return false;
       }
@@ -329,7 +374,6 @@ export function useBatchRunner() {
     void (async () => {
       const stored = await browser.storage.local.get(STORAGE_KEY);
       const state = stored[STORAGE_KEY] as PersistedRunState | undefined;
-
       if (state && state.prompts.length > 0 && state.index < state.prompts.length) {
         commit({
           prompts: state.prompts,
@@ -342,10 +386,24 @@ export function useBatchRunner() {
     })();
   }, [commit]);
 
+  useEffect(() => {
+    void browser.storage.local.get(DOWNLOAD_SETTINGS_KEY).then((stored) => {
+      const value = stored[DOWNLOAD_SETTINGS_KEY];
+      if (value === '1x' || value === '2x' || value === '4x' || value === 'off') setDownloadScale(value);
+    });
+  }, []);
+
+  const updateDownloadScale = useCallback((scale: DownloadScale | 'off') => {
+    setDownloadScale(scale);
+    void browser.storage.local.set({ [DOWNLOAD_SETTINGS_KEY]: scale });
+  }, []);
+
   return {
     progress,
     runPrompts: stateRef.current.prompts,
     running: stateRef.current.running,
+    downloadScale,
+    updateDownloadScale,
     start,
     pause,
     resume,
