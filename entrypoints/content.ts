@@ -1,61 +1,28 @@
+import {
+  handleCheckEditor,
+  handleDownloadLatest,
+  handleFocusEditor,
+  handleTypePrompt,
+} from '../src/lib/flow-editor';
+import type { ScriptInjectedMessage } from '../src/types/messages';
+
 export default defineContentScript({
-    matches: ["https://labs.google/fx/tools/flow/*"],
+  matches: [
+    'https://labs.google/fx/tools/flow',
+    'https://labs.google/fx/tools/flow/*',
+  ],
   main() {
-    console.log('Google Flow content script loaded!');
-    highlightEditor();
-    focusEditor();
+    browser.runtime.onMessage.addListener((message) => {
+      if (message.type === 'ping') return { ok: true, href: window.location.href };
+      if (message.type === 'focus-editor') return handleFocusEditor();
+      if (message.type === 'check-editor') return handleCheckEditor();
+      if (message.type === 'type-prompt') return handleTypePrompt(message.prompt);
+      if (message.type === 'download-latest') return handleDownloadLatest(message.scale);
+    });
+
+    const beacon: ScriptInjectedMessage = { type: 'script-injected', source: 'manifest' };
+    browser.runtime.sendMessage(beacon).catch(() => {
+      /* no extension page listening yet */
+    });
   },
 });
-
-
-
-//find the google flow slate editor
-function findEditor(): HTMLDivElement | null {
-  return document.querySelector(
-    '[data-slate-editor="true"]'
-  ) as HTMLDivElement | null;
-}
-
-setInterval(() => {
-  const editor = findEditor();
-
-  if (editor) {
-    console.log("FOUND!", editor);
-  } else {
-    console.log("not found");
-  }
-}, 1000);
-
-
-
-
-/**
- * Focus the editor.
- */
-export function focusEditor(): boolean {
-  const editor = findEditor();
-
-  if (!editor) {
-    console.log("Editor not found");
-    return false;
-  }
-
-  editor.focus();
-  console.log("Editor focused");
-
-  return true;
-}
-
-export function highlightEditor() {
-  const editor = findEditor();
-
-  if (!editor) return;
-
-  editor.style.outline = "3px solid red";
-  editor.style.outlineOffset = "2px";
-
-  setTimeout(() => {
-    editor.style.outline = "";
-    editor.style.outlineOffset = "";
-  }, 2000);
-}

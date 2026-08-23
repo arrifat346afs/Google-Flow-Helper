@@ -9,14 +9,18 @@ documentation through structured conversation.
 
 ## Instructions
 
-1. First, run \`bash .skills/onboard/scripts/detect.sh\` to scan the project.
-2. Read \`.skills/onboard/SKILL.md\` for an overview of the process.
-3. Based on the detected mode:
-   - FRESH → read \`.skills/onboard/reference.md\` and run the full interview (phases 1-7)
-   - PARTIAL → read \`.skills/onboard/reference.md\`, skip questions answered by existing files
-   - REFINE → read existing docs, summarize what's defined, ask what to change
-4. For output format and quality reference, consult \`.skills/onboard/examples.md\`
-5. After writing files, run \`bash .skills/onboard/scripts/validate.sh\` and fix any issues.
+1. Read \`.agents/skills/onboard/SKILL.md\` for an overview of the process.
+2. Survey the project: package manager and lockfile, manifest scripts, framework
+   and runtime config, source layout, existing \`.gitignore\`, adapters present
+   (\`.agents/\`, \`.claude/\`, \`CLAUDE.md\`), Blueprint file git tracking, and the
+   two planning docs.
+3. Based on what exists:
+   - FRESH → plans and setup files mostly empty or worksheet-like; run the full
+     interview (SKILL.md steps 0-7)
+   - PARTIAL → setup partly tuned; skip items already answered by existing files
+   - REFINE → docs already populated; summarize what's defined and ask what to
+     change, preserving unchanged sections
+4. Write files to the project root as the SKILL.md steps describe.
 
 ## Behavior rules
 - Ask ONE question at a time

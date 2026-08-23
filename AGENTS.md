@@ -112,7 +112,9 @@ For this WXT browser extension, run all scripts through Bun (the lockfile is
 - Dev: `bun dev` (launches a Chromium with the extension loaded)
 - Dev (Firefox): `bun dev:firefox`
 - Build: `bun build`
+- Build (Firefox): `bun build:firefox`
 - Package (zip): `bun zip`
+- Package (Firefox): `bun zip:firefox`
 - Typecheck: `bun compile` (`tsc --noEmit`)
 
 There is no lint script or unit test runner yet. Nothing claims these are gates

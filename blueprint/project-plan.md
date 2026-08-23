@@ -1,40 +1,48 @@
 # Project Plan
 
-> One of the two planning docs you provide. Answer each section in a line or two
-> (a worksheet, not an essay). Draft it yourself or let the AI help you expand and
-> sharpen it; either way, the content is yours to direct. When it's filled in, run
-> `/overview` to generate the project overview from this plus `build-plan.md`.
-
 ## 1. Problem - What problem are we solving?
 
-Add the problem that this project solves and it's main purpose
+Manually typing image/video creation prompts into the Google Flow editor
+(labs.google/fx/tools/flow) one at a time is slow and repetitive. Creators who
+need many assets waste time on copy-paste entry instead of generating.
 
 ## 2. Users - Who is this for?
 
-What kind of users are you focusing on? eg. new programmers, college students, single people
+Individual creators generating image/video assets at volume on Google Flow.
 
 ## 3. Features - What does the MVP need?
 
-High level list of features. One line each, don't go into deep detail
+- Load a `.txt` file of prompts into the sidepanel and preview them
+- Inject the next prompt into the Flow editor and trigger generation
+- Auto-run the whole queue with lightweight validation (skip empty, malformed,
+  or too-long prompts; log failures and continue)
+- Show progress (completed / total) and a per-prompt outcome log
 
 ## 4. Data - What are we storing?
 
-List of data that will be stored eg. users, products, stats
+No app data stored. The `.txt` is read at run time and never persisted, and the
+extension never sends prompts anywhere beyond the editor injection. Only
+extension settings (e.g. run options) live in `browser.storage.local`.
 
 ## 5. Tech - What stack are we using?
 
-The stack this project will use eg. Next.js, Neon Postgres, ShadCN UI, Claude Haiku for content generation
+- WXT 0.21 + React 19 + TypeScript, run through Bun
+- Content script scoped to `labs.google/fx/tools/flow/*`, sidepanel UI, runtime
+  messaging between the two
+- Plain CSS for all styling
+- Settings via `browser.storage.local`
 
 ## 6. Monetize - How will this make money?
 
-Explain how you plan to make money. eg. Ads, memberships, etc
+Not monetized.
 
 ## 7. UI/UX - How should this look and feel?
 
-Describe the look and feel. Add examples if you want
+A compact, dark, functional sidepanel that sits quietly beside the Flow editor.
+Minimal controls: load file, start, progress, and outcome log.
 
 ## 8. Deployment - Where and how will this ship?
 
-Target host if known, such as Render or Vercel. Include app type, build command,
-start command or output directory, env vars by name, database or storage needs,
-workers or cron jobs, health check path, and domain notes if you know them.
+Chrome Web Store and Firefox AMO. WXT packages it: `bun zip` for Chrome and
+`bun zip:firefox` for Firefox. It is a browser extension, so there is no backend,
+hosting, database, env vars, or health checks.
